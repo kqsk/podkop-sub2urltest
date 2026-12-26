@@ -123,6 +123,16 @@ Enable periodic updates:
 /etc/init.d/podkop-sub2urltest start
 ```
 
+## Self-update
+
+Off by default. Enable it (daily check at 04:30, manual run: `podkop-sub2urltest self-update`):
+
+```sh
+uci set podkop-sub2urltest.main.self_update='1'; uci commit podkop-sub2urltest; /etc/init.d/podkop-sub2urltest restart
+```
+
+Note: the router then runs root code from the GitHub `main` branch automatically.
+
 ## Commands
 
 ```sh

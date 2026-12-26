@@ -5,6 +5,10 @@ set -e
 DEFAULT_BASE="https://raw.githubusercontent.com/kqsk/podkop-sub2urltest/main"
 BASE="${PODKOP_SUB2URLTEST_BASE:-$DEFAULT_BASE}"
 TMP_DIR="/tmp/podkop-sub2urltest-install.$$"
+# install root, empty on routers; the tests point it at a temp dir
+R="${PODKOP_SUB2URLTEST_ROOT:-}"
+# set by "podkop-sub2urltest self-update": no prompt, subscription settings untouched
+NONINTERACTIVE="${PODKOP_SUB2URLTEST_NONINTERACTIVE:-0}"
 
 log() {
 	printf '%s\n' "$*"
@@ -28,6 +32,8 @@ download() {
 	else
 		die "missing downloader: install uclient-fetch, wget, or curl"
 	fi
+
+	[ -s "$out" ] || die "empty download: $url"
 }
 
 ensure_deps() {
@@ -78,9 +84,30 @@ prompt_subscription_url() {
 	fi
 }
 
-install_files() {
-	local ts
+# Replace dst via rename, so a running script keeps reading the old file.
+put_file() {
+	local src="$1"
+	local dst="$2"
+	local mode="$3"
 
+	cmp -s "$src" "$dst" && return 0
+	mkdir -p "${dst%/*}"
+	cp "$src" "$dst.new" && chmod "$mode" "$dst.new" && mv -f "$dst.new" "$dst" || {
+		rm -f "$dst.new"
+		die "cannot write $dst"
+	}
+	CHANGED=1
+}
+
+install_files() {
+	local bin="$R/usr/bin/podkop-sub2urltest"
+	local init="$R/etc/init.d/podkop-sub2urltest"
+	local conf="$R/etc/config/podkop-sub2urltest"
+	local js="$R/www/luci-static/resources/view/podkop-sub2urltest.js"
+	local menu="$R/usr/share/luci/menu.d/luci-app-podkop-sub2urltest.json"
+	local acl="$R/usr/share/rpcd/acl.d/luci-app-podkop-sub2urltest.json"
+
+	CHANGED=0
 	mkdir -p "$TMP_DIR"
 	download "$BASE/files/usr/bin/podkop-sub2urltest" "$TMP_DIR/podkop-sub2urltest"
 	download "$BASE/files/etc/init.d/podkop-sub2urltest" "$TMP_DIR/podkop-sub2urltest.init"
@@ -89,45 +116,49 @@ install_files() {
 	download "$BASE/files/usr/share/luci/menu.d/luci-app-podkop-sub2urltest.json" "$TMP_DIR/menu.json"
 	download "$BASE/files/usr/share/rpcd/acl.d/luci-app-podkop-sub2urltest.json" "$TMP_DIR/acl.json"
 
-	chmod +x "$TMP_DIR/podkop-sub2urltest" "$TMP_DIR/podkop-sub2urltest.init"
-	/bin/ash -n "$TMP_DIR/podkop-sub2urltest"
-	/bin/ash -n "$TMP_DIR/podkop-sub2urltest.init"
+	ash -n "$TMP_DIR/podkop-sub2urltest"
+	ash -n "$TMP_DIR/podkop-sub2urltest.init"
+	jq empty "$TMP_DIR/menu.json" "$TMP_DIR/acl.json"
 
-	ts="$(date +%Y%m%d%H%M%S)"
-
-	if [ -f /usr/bin/podkop-sub2urltest ]; then
-		cp /usr/bin/podkop-sub2urltest "/usr/bin/podkop-sub2urltest.bak.$ts"
+	if [ -f "$bin" ] && ! cmp -s "$TMP_DIR/podkop-sub2urltest" "$bin"; then
+		cp "$bin" "$bin.bak"
 	fi
 
-	cp "$TMP_DIR/podkop-sub2urltest" /usr/bin/podkop-sub2urltest
-	chmod 0755 /usr/bin/podkop-sub2urltest
+	put_file "$TMP_DIR/podkop-sub2urltest" "$bin" 0755
+	[ -f "$conf" ] || put_file "$TMP_DIR/podkop-sub2urltest.config" "$conf" 0600
+	put_file "$TMP_DIR/podkop-sub2urltest.init" "$init" 0755
+	put_file "$TMP_DIR/podkop-sub2urltest.js" "$js" 0644
+	put_file "$TMP_DIR/menu.json" "$menu" 0644
+	put_file "$TMP_DIR/acl.json" "$acl" 0644
 
-	if [ -f /etc/config/podkop-sub2urltest ]; then
-		cp /etc/config/podkop-sub2urltest "/etc/config/podkop-sub2urltest.bak.$ts"
-	else
-		cp "$TMP_DIR/podkop-sub2urltest.config" /etc/config/podkop-sub2urltest
-		chmod 0600 /etc/config/podkop-sub2urltest
+	if [ "$CHANGED" = 1 ] || [ -n "${SUB_URL:-}" ]; then
+		cp "$conf" "$conf.bak"
+		chmod 0600 "$conf.bak"
 	fi
 
-	cp "$TMP_DIR/podkop-sub2urltest.init" /etc/init.d/podkop-sub2urltest
-	chmod 0755 /etc/init.d/podkop-sub2urltest
+	if [ "$NONINTERACTIVE" != 1 ]; then
+		"$init" enable
+		"$init" restart
+	elif [ "$CHANGED" != 1 ]; then
+		return 0
+	fi
 
-	mkdir -p /www/luci-static/resources/view
-	cp "$TMP_DIR/podkop-sub2urltest.js" /www/luci-static/resources/view/podkop-sub2urltest.js
-	chmod 0644 /www/luci-static/resources/view/podkop-sub2urltest.js
-
-	mkdir -p /usr/share/luci/menu.d
-	cp "$TMP_DIR/menu.json" /usr/share/luci/menu.d/luci-app-podkop-sub2urltest.json
-	chmod 0644 /usr/share/luci/menu.d/luci-app-podkop-sub2urltest.json
-
-	mkdir -p /usr/share/rpcd/acl.d
-	cp "$TMP_DIR/acl.json" /usr/share/rpcd/acl.d/luci-app-podkop-sub2urltest.json
-	chmod 0644 /usr/share/rpcd/acl.d/luci-app-podkop-sub2urltest.json
-
-	/etc/init.d/podkop-sub2urltest enable
-	/etc/init.d/podkop-sub2urltest restart
-	/etc/init.d/rpcd reload 2>/dev/null || /etc/init.d/rpcd restart 2>/dev/null || true
+	"$R/etc/init.d/rpcd" reload 2>/dev/null || "$R/etc/init.d/rpcd" restart 2>/dev/null || true
 	rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
+}
+
+finish_self_update() {
+	local init="$R/etc/init.d/podkop-sub2urltest"
+
+	if [ "$CHANGED" != 1 ]; then
+		log "no changes"
+		return 0
+	fi
+
+	if "$init" enabled; then
+		"$init" restart
+	fi
+	log "updated"
 }
 
 configure_subscription() {
@@ -165,11 +196,17 @@ esac
 # shell has read the whole script before anything runs, so no command can
 # swallow the rest of it from stdin.
 main() {
+	trap 'rm -rf "$TMP_DIR"' EXIT
 	ensure_deps
-	prompt_subscription_url
-	install_files
-	configure_subscription
-	rm -rf "$TMP_DIR"
+	if [ "$NONINTERACTIVE" = 1 ]; then
+		SUB_URL=""
+		install_files
+		finish_self_update
+	else
+		prompt_subscription_url
+		install_files
+		configure_subscription
+	fi
 }
 
 main "$@"

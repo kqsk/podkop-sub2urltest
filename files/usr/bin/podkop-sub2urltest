@@ -26,6 +26,7 @@ Usage:
   podkop-sub2urltest speedtest [subscription-section]
   podkop-sub2urltest parse-file FILE
   podkop-sub2urltest daemon
+  podkop-sub2urltest self-update
 
 speedtest measures real download speed of each already-imported node (via a
 throwaway sing-box) and drops nodes slower than speedtest_min_mbps from Podkop.
@@ -1036,6 +1037,31 @@ daemon_cmd() {
 	done
 }
 
+# Runs remote-install.sh from GitHub main as root; cron calls it when self_update=1.
+self_update_cmd() {
+	local base="${PODKOP_SUB2URLTEST_BASE:-https://raw.githubusercontent.com/kqsk/podkop-sub2urltest/main}"
+	local script="${TMP_ROOT}/self-update.$$.sh"
+	local out rc=0
+
+	require_cmd curl
+	mkdir -p "$TMP_ROOT"
+	exec 7>/var/lock/podkop-sub2urltest.self-update.lock
+	flock -n 7 || { log "self-update already running; skipping"; return 0; }
+
+	if ! curl -fsSL --max-time 60 -o "$script" "$base/remote-install.sh" ||
+		! [ -s "$script" ] || ! ash -n "$script" ||
+		# an installer without non-interactive mode must not run unattended
+		! grep -q PODKOP_SUB2URLTEST_NONINTERACTIVE "$script"; then
+		rm -f "$script"
+		die "self-update: cannot get a usable installer"
+	fi
+
+	out="$(umask 022; PODKOP_SUB2URLTEST_NONINTERACTIVE=1 PODKOP_SUB2URLTEST_BASE="$base" ash "$script" </dev/null 2>&1 7>&-)" || rc=$?
+	rm -f "$script"
+	[ "$rc" -eq 0 ] || die "self-update failed: $(printf '%s\n' "$out" | tail -n 3)"
+	log "self-update: $(printf '%s\n' "$out" | tail -n 1)"
+}
+
 # Keep LuCI/procd reload responsive while candidates are tested in isolation.
 if [ "${1:-}" = update ] && [ "${PODKOP_UPDATER_FOREGROUND:-0}" != 1 ]; then
     ( PODKOP_UPDATER_FOREGROUND=1 "$0" "$@" ) </dev/null >/dev/null 2>&1 1000>&- &
@@ -1082,6 +1108,9 @@ case "${1:-}" in
 		;;
 	daemon)
 		daemon_cmd
+		;;
+	self-update)
+		self_update_cmd
 		;;
 	-h|--help|help|"")
 		usage

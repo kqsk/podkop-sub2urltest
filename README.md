@@ -127,6 +127,16 @@ podkop-sub2urltest update
 /etc/init.d/podkop-sub2urltest start
 ```
 
+## Самообновление
+
+По умолчанию выключено. Включить (проверка раз в сутки в 04:30, вручную: `podkop-sub2urltest self-update`):
+
+```sh
+uci set podkop-sub2urltest.main.self_update='1'; uci commit podkop-sub2urltest; /etc/init.d/podkop-sub2urltest restart
+```
+
+Внимание: после этого роутер сам запускает от root код из ветки `main` на GitHub.
+
 ## Команды
 
 ```sh
