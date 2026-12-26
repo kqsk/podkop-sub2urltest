@@ -129,7 +129,7 @@ podkop-sub2urltest update
 
 ## Самообновление
 
-По умолчанию выключено. Включить (проверка раз в сутки в 04:30, вручную: `podkop-sub2urltest self-update`):
+По умолчанию выключено. Включить (проверка раз в сутки в 05:30, вручную: `podkop-sub2urltest self-update`):
 
 ```sh
 uci set podkop-sub2urltest.main.self_update='1'; uci commit podkop-sub2urltest; /etc/init.d/podkop-sub2urltest restart

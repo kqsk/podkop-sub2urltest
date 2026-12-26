@@ -23,7 +23,7 @@ manage_cron() {
 
 	# self_update=1: fetch and install new versions of this tool from GitHub main
 	[ "$(uci -q get podkop-sub2urltest.main.self_update)" = "1" ] && \
-		self_line="30 4 * * * /usr/bin/podkop-sub2urltest self-update ${CRON_MARK_SELF}"
+		self_line="30 5 * * * /usr/bin/podkop-sub2urltest self-update ${CRON_MARK_SELF}"
 
 	# update_interval=daily: subscriptions update at night instead of every N hours
 	[ "$(uci -q get podkop-sub2urltest.main.update_interval)" = "daily" ] && \
